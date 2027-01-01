@@ -26,13 +26,14 @@ b{font-size:24px}
 </div>
 <div class="card"><div id="arrow">…</div><div id="call">Loading</div></div>
 <div class="card row"><span>Practice record</span><b id="score">0 / 0</b></div>
+<div class="card row"><span>Last 10</span><b id="last">–</b></div>
 <small id="status"></small>
 <script>
 const C="https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=900";
 const $=id=>document.getElementById(id);
 const usd=n=>"$"+n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 let log=[];
-try{log=JSON.parse(localStorage.getItem("log2"))||[]}catch(e){}
+try{log=JSON.parse(localStorage.getItem("log3"))||[]}catch(e){}
 setInterval(()=>{const s=900-Math.floor(Date.now()/1000)%900;$("time").textContent=Math.floor(s/60)+":"+String(s%60).padStart(2,"0")},500);
 async function tick(){
 try{
@@ -41,21 +42,30 @@ const d={};(await r.json()).forEach(c=>d[c[0]]={open:c[3],close:c[4]});
 const t=Math.floor(Date.now()/1000),start=t-t%900,age=t-start;
 log.forEach(x=>{if(!x.result&&x.start<start&&d[x.start]&&age>30)x.result=(d[x.start].close>=d[x.start].open?"UP":"DOWN")===x.call?"W":"L"});
 const c=d[start];
+const q=await fetch("https://api.exchange.coinbase.com/products/BTC-USD/ticker",{cache:"no-store"});if(!q.ok)throw 0;
+if(c)c.close=Number((await q.json()).price);
+// Typical 15 minute move, from the last 20 finished rounds
+const m=[];for(let i=1;i<=20;i++){const p=d[start-900*i];if(p)m.push((p.close-p.open)**2)}
+const sd=Math.sqrt(m.reduce((a,b)=>a+b,0)/m.length)||1;
+const cdf=z=>{const k=1/(1+.2316419*Math.abs(z)),v=1-Math.exp(-z*z/2)/2.5066*k*(.3194+k*(-.3566+k*(1.7815+k*(-1.8213+k*1.3303))));return z>=0?v:1-v};
+let sure=50;
 let cur=log.find(x=>x.start===start);
 if(c){
 const diff=c.close-c.open;
 $("open").textContent=usd(c.open);$("now").textContent=usd(c.close);
 $("diff").textContent=(diff>=0?"Now ▲ ":"Now ▼ ")+usd(Math.abs(diff));
 $("diff").style.color=diff>=0?"var(--up)":"var(--down)";
-if(!cur&&age>=300&&age<780){cur={start,call:diff>=0?"UP":"DOWN"};log.push(cur)}
+sure=Math.round(100*cdf(Math.abs(diff)/(sd*Math.sqrt((900-age)/900))));
+if(!cur&&age>=300&&age<780&&sure>=65){cur={start,call:diff>=0?"UP":"DOWN",sure:Math.min(sure,95)};log.push(cur)}
 }
 $("arrow").textContent=cur?(cur.call==="UP"?"↑":"↓"):"…";
 $("arrow").style.color=cur?(cur.call==="UP"?"var(--up)":"var(--down)"):"var(--dim)";
-$("call").textContent=cur?cur.call+" locked for this round":age<300?"Reading the chart. Call comes 5 minutes in.":"Too late this round. Wait for the next one.";
+$("call").textContent=cur?cur.call+" · about "+cur.sure+"% · don’t pay over "+(cur.sure-5)+"¢":age<300?"Reading the chart. Call comes 5 minutes in.":age<780?"SKIP for now. Not clear enough.":"Skipped this round.";
 const done=log.filter(x=>x.result);
 $("score").textContent=done.filter(x=>x.result==="W").length+" / "+done.length;
+$("last").textContent=done.slice(-10).map(x=>x.result==="W"?"✅":"❌").join("")||"–";
 $("status").textContent="";
-try{localStorage.setItem("log2",JSON.stringify(log))}catch(e){}
+try{localStorage.setItem("log3",JSON.stringify(log))}catch(e){}
 }catch(e){$("status").textContent="Can’t get prices. Retrying."}
 }
 tick();setInterval(tick,10000);
